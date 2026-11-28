@@ -505,9 +505,9 @@
   }
 
   // ---------- Settings ----------
-  // output: "html" (default, a real table for the PDF), "image" (grid picture) or "text" (plain list).
+  // output: "text" (default, plain list), "image" (grid picture) or "html" (table markup).
   // perBlock: times per block (default 6).
-  var mode = 'html', perBlock = 6;
+  var mode = 'text', perBlock = 6;
   function readSettings() {
     var o, p;
     try { var q = new URLSearchParams(location.search); o = q.get('output'); p = q.get('perBlock'); } catch (e) {}
@@ -517,8 +517,8 @@
         p = JFCustomWidget.getWidgetSetting('perBlock') || p;
       }
     } catch (e) {}
-    o = String(o || 'html').toLowerCase();
-    mode = (o === 'text' || o === 'image') ? o : 'html';
+    o = String(o || 'text').toLowerCase();
+    mode = (o === 'html' || o === 'image') ? o : 'text';
     var tz;
     try { tz = new URLSearchParams(location.search).get('timezone'); } catch (e) {}
     try { if (window.JFCustomWidget && JFCustomWidget.getWidgetSetting) tz = JFCustomWidget.getWidgetSetting('timezone') || tz; } catch (e) {}
