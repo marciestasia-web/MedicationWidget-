@@ -1,5 +1,5 @@
 // Bump the version whenever you change index.html so devices pick up the new copy.
-var CACHE = 'mar-widget-v22';
+var CACHE = 'mar-widget-v23';
 var FILES = ['./', './index.html', './JotFormCustomWidget.min.js'];
 
 self.addEventListener('install', function (e) {
