@@ -505,8 +505,8 @@
   }
 
   // ---------- Settings ----------
-  // output: "text" (default) or "image" (PDF-ready grid in blocks). perBlock: times per block (default 6).
-  var mode = 'text', perBlock = 6;
+  // output: "image" (default, PDF-ready grid in blocks) or "text". perBlock: times per block (default 6).
+  var mode = 'image', perBlock = 6;
   function readSettings() {
     var o, p;
     try { var q = new URLSearchParams(location.search); o = q.get('output'); p = q.get('perBlock'); } catch (e) {}
@@ -516,7 +516,7 @@
         p = JFCustomWidget.getWidgetSetting('perBlock') || p;
       }
     } catch (e) {}
-    mode = String(o || 'text').toLowerCase() === 'image' ? 'image' : 'text';
+    mode = String(o || 'image').toLowerCase() === 'text' ? 'text' : 'image';
     var tz;
     try { tz = new URLSearchParams(location.search).get('timezone'); } catch (e) {}
     try { if (window.JFCustomWidget && JFCustomWidget.getWidgetSetting) tz = JFCustomWidget.getWidgetSetting('timezone') || tz; } catch (e) {}
