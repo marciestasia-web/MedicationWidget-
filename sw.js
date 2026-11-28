@@ -1,5 +1,5 @@
 // Bump the version whenever you change index.html so devices pick up the new copy.
-var CACHE = 'mar-widget-v23';
+var CACHE = 'mar-widget-v25';
 var FILES = ['./', './index.html', './JotFormCustomWidget.min.js'];
 
 self.addEventListener('install', function (e) {
@@ -14,16 +14,17 @@ self.addEventListener('activate', function (e) {
   }).then(function () { return self.clients.claim(); }));
 });
 
-// Serve from cache straight away, refresh the cache in the background when online.
+// Online: always fetch the latest copy (and save it). Offline: use the saved copy.
 self.addEventListener('fetch', function (e) {
   if (e.request.method !== 'GET') return;
   e.respondWith(caches.open(CACHE).then(function (c) {
-    return c.match(e.request, { ignoreSearch: true }).then(function (hit) {
-      var net = fetch(e.request).then(function (res) {
-        if (res && res.ok) c.put(e.request, res.clone());
-        return res;
-      }).catch(function () { return hit; });
-      return hit || net;
+    return fetch(e.request).then(function (res) {
+      if (res && res.ok) c.put(e.request, res.clone());
+      return res;
+    }).catch(function () {
+      return c.match(e.request, { ignoreSearch: true }).then(function (hit) {
+        return hit || c.match('./index.html');
+      });
     });
   }));
 });
