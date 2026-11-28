@@ -505,8 +505,9 @@
   }
 
   // ---------- Settings ----------
-  // output: "image" (default, PDF-ready grid in blocks) or "text". perBlock: times per block (default 6).
-  var mode = 'image', perBlock = 6;
+  // output: "html" (default, a real table for the PDF), "image" (grid picture) or "text" (plain list).
+  // perBlock: times per block (default 6).
+  var mode = 'html', perBlock = 6;
   function readSettings() {
     var o, p;
     try { var q = new URLSearchParams(location.search); o = q.get('output'); p = q.get('perBlock'); } catch (e) {}
@@ -516,7 +517,8 @@
         p = JFCustomWidget.getWidgetSetting('perBlock') || p;
       }
     } catch (e) {}
-    mode = String(o || 'image').toLowerCase() === 'text' ? 'text' : 'image';
+    o = String(o || 'html').toLowerCase();
+    mode = (o === 'text' || o === 'image') ? o : 'html';
     var tz;
     try { tz = new URLSearchParams(location.search).get('timezone'); } catch (e) {}
     try { if (window.JFCustomWidget && JFCustomWidget.getWidgetSetting) tz = JFCustomWidget.getWidgetSetting('timezone') || tz; } catch (e) {}
@@ -730,11 +732,16 @@
     }
     return null;
   }
-  // Reload a saved value: plain text, an image data URL, or an image link Jotform made from it.
+  // Reload a saved value: plain text, an HTML table, an image data URL, or an image link Jotform made from it.
   function restore(v) {
     if (!v || typeof v !== 'string') return Promise.resolve(false);
     if (/^data:image\/png/i.test(v)) {
       try { var t = extractData(b64ToBytes(v.split(',')[1])); return Promise.resolve(t ? parse(t) : false); }
+      catch (e) { return Promise.resolve(false); }
+    }
+    var md = /MARDATA:([A-Za-z0-9+\/=]+):END/.exec(v);
+    if (md) {
+      try { return Promise.resolve(parse(new TextDecoder().decode(b64ToBytes(md[1])))); }
       catch (e) { return Promise.resolve(false); }
     }
     if (/^https?:/i.test(v)) {
@@ -745,7 +752,71 @@
     return Promise.resolve(parse(v));
   }
 
-  function outputValue() { return mode === 'image' ? drawBlocks() : serialize(); }
+  // ---------- PDF table as HTML: same blocks-of-6 layout, built from table cells ----------
+  function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (ch) {
+    return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]; }); }
+  function htmlTable() {
+    var cols = orderedCols().filter(function (c) {
+      return filled(c.initials) || state.meds.some(function (m) { return filled(m.doses[c.id]); });
+    });
+    var meds = state.meds.filter(function (m) {
+      return filled(m.name) || cols.some(function (c) { return filled(m.doses[c.id]); });
+    });
+    var data = 'MARDATA:' + bytesToB64(new TextEncoder().encode(serialize())) + ':END';
+    if (!cols.length && !meds.length) return serialize() ? '<span style="display:none">' + data + '</span>' : '';
+    var B = 'border:1px solid #7a8792;padding:4px 6px;vertical-align:top;font-size:10pt;';
+    var H = B + 'background:#e9eef2;', R = B + 'background:#eef5f8;color:#1b5e7a;', small = 'font-size:8pt;color:#555;';
+    var out = '<div style="font-family:Helvetica,Arial,sans-serif;color:#000;">';
+    out += '<div style="font-weight:bold;font-size:12pt;margin-bottom:6px;">Medication Administration Record' +
+      (useUTC ? ' (times ' + esc(zoneName()) + ')' : '') + '</div>';
+    for (var b = 0; b * perBlock < Math.max(cols.length, 1); b++) {
+      var slice = cols.slice(b * perBlock, (b + 1) * perBlock), pads = perBlock - slice.length;
+      var first = b * perBlock + 1, last = first + Math.max(slice.length, 1) - 1;
+      out += '<div style="font-size:9pt;color:#444;margin:8px 0 2px;">' + (first === last ? 'Time ' + first : 'Times ' + first + '–' + last) + '</div>';
+      out += '<table style="border-collapse:collapse;width:100%;table-layout:fixed;page-break-inside:avoid;">';
+      // header
+      out += '<tr><td style="' + H + 'width:22%;"><b>Medication</b>' +
+        (useUTC ? '<br><span style="' + small + '">Time given in sending time zone: ' + esc(zoneName()) + '</span>' : '') + '</td>';
+      slice.forEach(function (c) {
+        out += '<td style="' + H + '">' + esc(fmtDate(c.date) || 'No date') + '<br><b>' +
+          esc(c.time ? c.time + (useUTC && !zoneMins ? 'Z' : '') : 'No time') + '</b></td>';
+      });
+      for (var p1 = 0; p1 < pads; p1++) out += '<td style="' + H + '"></td>';
+      out += '</tr>';
+      // medications
+      meds.forEach(function (m) {
+        var order = medOrder(m);
+        out += '<tr><td style="' + B + '">' + esc(m.name) + (order ? '<br><span style="' + small + '">' + esc(order) + '</span>' : '') + '</td>';
+        slice.forEach(function (c) {
+          var v = (m.doses[c.id] || '').trim(), un = (m.units || {})[c.id], rt = (m.routes || {})[c.id];
+          out += '<td style="' + B + '">' + (v ? esc(v + (un ? ' ' + un : '')) + (rt ? '<br><span style="' + small + '">' + esc(rt) + '</span>' : '') : '') + '</td>';
+        });
+        for (var p2 = 0; p2 < pads; p2++) out += '<td style="' + B + '"></td>';
+        out += '</tr>';
+      });
+      // initials
+      out += '<tr><td style="' + B + 'background:#f4f6f8;"><b>Initials</b></td>';
+      slice.forEach(function (c) { out += '<td style="' + B + 'background:#f4f6f8;text-align:center;"><b>' + esc(c.initials) + '</b></td>'; });
+      for (var p3 = 0; p3 < pads; p3++) out += '<td style="' + B + 'background:#f4f6f8;"></td>';
+      out += '</tr>';
+      // receiving facility
+      if (useUTC && rcvMins !== null) {
+        out += '<tr><td style="' + R + '"><b>Receiving Facility Date and Time</b><br><span style="font-size:8pt;">' + esc(offsetLabel(rcvMins)) + '</span></td>';
+        slice.forEach(function (c) {
+          var rt = receivingTime(c);
+          out += '<td style="' + R + '">' + (rt ? esc(fmtDate(rt.date)) + '<br><b>' + esc(rt.time) + '</b>' : '') + '</td>';
+        });
+        for (var p4 = 0; p4 < pads; p4++) out += '<td style="' + R + '"></td>';
+        out += '</tr>';
+      }
+      out += '</table>';
+    }
+    // Record data for reopening drafts and edited submissions (hidden).
+    out += '<span style="display:none">' + data + '</span></div>';
+    return out;
+  }
+
+  function outputValue() { return mode === 'image' ? drawBlocks() : mode === 'html' ? htmlTable() : serialize(); }
 
   // ---------- Preview ----------
   var previewEl = document.getElementById('preview');
