@@ -505,9 +505,9 @@
   }
 
   // ---------- Settings ----------
-  // output: "text" (default, plain list), "image" (grid picture) or "html" (table markup).
+  // output: "html" (default, plain HTML table), "image" (grid picture) or "text" (plain list).
   // perBlock: times per block (default 6).
-  var mode = 'text', perBlock = 6;
+  var mode = 'html', perBlock = 6;
   function readSettings() {
     var o, p;
     try { var q = new URLSearchParams(location.search); o = q.get('output'); p = q.get('perBlock'); } catch (e) {}
@@ -517,8 +517,8 @@
         p = JFCustomWidget.getWidgetSetting('perBlock') || p;
       }
     } catch (e) {}
-    o = String(o || 'text').toLowerCase();
-    mode = (o === 'html' || o === 'image') ? o : 'text';
+    o = String(o || 'html').toLowerCase();
+    mode = (o === 'text' || o === 'image') ? o : 'html';
     var tz;
     try { tz = new URLSearchParams(location.search).get('timezone'); } catch (e) {}
     try { if (window.JFCustomWidget && JFCustomWidget.getWidgetSetting) tz = JFCustomWidget.getWidgetSetting('timezone') || tz; } catch (e) {}
@@ -752,7 +752,7 @@
     return Promise.resolve(parse(v));
   }
 
-  // ---------- PDF table as HTML: same blocks-of-6 layout, built from table cells ----------
+  // ---------- PDF table as plain HTML (Jotform's advice: plain table, no styling) ----------
   function esc(t) { return String(t == null ? '' : t).replace(/[&<>"]/g, function (ch) {
     return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]; }); }
   function htmlTable() {
@@ -762,58 +762,43 @@
     var meds = state.meds.filter(function (m) {
       return filled(m.name) || cols.some(function (c) { return filled(m.doses[c.id]); });
     });
-    var data = 'MARDATA:' + bytesToB64(new TextEncoder().encode(serialize())) + ':END';
-    if (!cols.length && !meds.length) return serialize() ? '<span style="display:none">' + data + '</span>' : '';
-    var B = 'border:1px solid #7a8792;padding:4px 6px;vertical-align:top;font-size:10pt;';
-    var H = B + 'background:#e9eef2;', R = B + 'background:#eef5f8;color:#1b5e7a;', small = 'font-size:8pt;color:#555;';
-    var out = '<div style="font-family:Helvetica,Arial,sans-serif;color:#000;">';
-    out += '<div style="font-weight:bold;font-size:12pt;margin-bottom:6px;">Medication Administration Record' +
-      (useUTC ? ' (times ' + esc(zoneName()) + ')' : '') + '</div>';
+    var data = '<!--MARDATA:' + bytesToB64(new TextEncoder().encode(serialize())) + ':END-->';
+    if (!cols.length && !meds.length) return serialize() ? data : '';
+    var out = '<p><b>Medication Administration Record' + (useUTC ? ' (times ' + esc(zoneName()) + ')' : '') + '</b></p>';
     for (var b = 0; b * perBlock < Math.max(cols.length, 1); b++) {
-      var slice = cols.slice(b * perBlock, (b + 1) * perBlock), pads = perBlock - slice.length;
+      var slice = cols.slice(b * perBlock, (b + 1) * perBlock), pads = perBlock - slice.length, blank = '';
+      for (var p = 0; p < pads; p++) blank += '<td></td>';
       var first = b * perBlock + 1, last = first + Math.max(slice.length, 1) - 1;
-      out += '<div style="font-size:9pt;color:#444;margin:8px 0 2px;">' + (first === last ? 'Time ' + first : 'Times ' + first + '–' + last) + '</div>';
-      out += '<table style="border-collapse:collapse;width:100%;table-layout:fixed;page-break-inside:avoid;">';
-      // header
-      out += '<tr><td style="' + H + 'width:22%;"><b>Medication</b>' +
-        (useUTC ? '<br><span style="' + small + '">Time given in sending time zone: ' + esc(zoneName()) + '</span>' : '') + '</td>';
+      out += '<p>' + (first === last ? 'Time ' + first : 'Times ' + first + '–' + last) + '</p>';
+      out += '<table border="1" cellpadding="4" cellspacing="0" width="100%">';
+      out += '<tr><th width="22%">Medication' + (useUTC ? '<br>Time given in sending time zone: ' + esc(zoneName()) : '') + '</th>';
       slice.forEach(function (c) {
-        out += '<td style="' + H + '">' + esc(fmtDate(c.date) || 'No date') + '<br><b>' +
-          esc(c.time ? c.time + (useUTC && !zoneMins ? 'Z' : '') : 'No time') + '</b></td>';
+        out += '<th width="13%">' + esc(fmtDate(c.date) || 'No date') + '<br>' + esc(c.time ? c.time + (useUTC && !zoneMins ? 'Z' : '') : 'No time') + '</th>';
       });
-      for (var p1 = 0; p1 < pads; p1++) out += '<td style="' + H + '"></td>';
-      out += '</tr>';
-      // medications
+      out += blank.replace(/<td>/g, '<th width="13%">').replace(/<\/td>/g, '</th>') + '</tr>';
       meds.forEach(function (m) {
         var order = medOrder(m);
-        out += '<tr><td style="' + B + '">' + esc(m.name) + (order ? '<br><span style="' + small + '">' + esc(order) + '</span>' : '') + '</td>';
+        out += '<tr><td>' + esc(m.name) + (order ? '<br>' + esc(order) : '') + '</td>';
         slice.forEach(function (c) {
           var v = (m.doses[c.id] || '').trim(), un = (m.units || {})[c.id], rt = (m.routes || {})[c.id];
-          out += '<td style="' + B + '">' + (v ? esc(v + (un ? ' ' + un : '')) + (rt ? '<br><span style="' + small + '">' + esc(rt) + '</span>' : '') : '') + '</td>';
+          out += '<td>' + (v ? esc(v + (un ? ' ' + un : '')) + (rt ? '<br>' + esc(rt) : '') : '') + '</td>';
         });
-        for (var p2 = 0; p2 < pads; p2++) out += '<td style="' + B + '"></td>';
-        out += '</tr>';
+        out += blank + '</tr>';
       });
-      // initials
-      out += '<tr><td style="' + B + 'background:#f4f6f8;"><b>Initials</b></td>';
-      slice.forEach(function (c) { out += '<td style="' + B + 'background:#f4f6f8;text-align:center;"><b>' + esc(c.initials) + '</b></td>'; });
-      for (var p3 = 0; p3 < pads; p3++) out += '<td style="' + B + 'background:#f4f6f8;"></td>';
-      out += '</tr>';
-      // receiving facility
+      out += '<tr><td><b>Initials</b></td>';
+      slice.forEach(function (c) { out += '<td><b>' + esc(c.initials) + '</b></td>'; });
+      out += blank + '</tr>';
       if (useUTC && rcvMins !== null) {
-        out += '<tr><td style="' + R + '"><b>Receiving Facility Date and Time</b><br><span style="font-size:8pt;">' + esc(offsetLabel(rcvMins)) + '</span></td>';
+        out += '<tr><td><b>Receiving Facility Date and Time</b><br>' + esc(offsetLabel(rcvMins)) + '</td>';
         slice.forEach(function (c) {
           var rt = receivingTime(c);
-          out += '<td style="' + R + '">' + (rt ? esc(fmtDate(rt.date)) + '<br><b>' + esc(rt.time) + '</b>' : '') + '</td>';
+          out += '<td>' + (rt ? esc(fmtDate(rt.date)) + '<br>' + esc(rt.time) : '') + '</td>';
         });
-        for (var p4 = 0; p4 < pads; p4++) out += '<td style="' + R + '"></td>';
-        out += '</tr>';
+        out += blank + '</tr>';
       }
       out += '</table>';
     }
-    // Record data for reopening drafts and edited submissions (hidden).
-    out += '<span style="display:none">' + data + '</span></div>';
-    return out;
+    return out + data; // hidden record data so drafts and edited submissions reopen
   }
 
   function outputValue() { return mode === 'image' ? drawBlocks() : mode === 'html' ? htmlTable() : serialize(); }
